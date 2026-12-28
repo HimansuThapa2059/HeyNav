@@ -32,32 +32,18 @@ final class AirQualityMonitor {
         }
     }
 
-    var index: Int?
-
-    private static let refreshInterval: Duration = .seconds(1800)
+    private(set) var index: Int?
 
     @ObservationIgnored private let settings: WeatherSettings
-    @ObservationIgnored private var refreshTask: Task<Void, Never>?
+    @ObservationIgnored private var poller: Poller?
+    @ObservationIgnored private var updatedAt = Date.distantPast
 
     init(settings: WeatherSettings) {
         self.settings = settings
-
-        refreshTask = Task { [weak self] in
-            while !Task.isCancelled {
-                guard let self else { break }
-                await self.refresh()
-                try? await Task.sleep(for: Self.refreshInterval)
-            }
-        }
-
+        poller = Poller(interval: .seconds(1800)) { [weak self] in await self?.refresh() ?? true }
         observeSettings()
     }
 
-    deinit {
-        refreshTask?.cancel()
-    }
-
-    /// Re-fetch when the location changes
     private func observeSettings() {
         withObservationTracking {
             _ = settings.place
@@ -65,23 +51,27 @@ final class AirQualityMonitor {
             Task { @MainActor [weak self] in
                 guard let self else { return }
                 self.observeSettings()
-                await self.refresh()
+                self.index = nil
+                self.poller?.restart()
             }
         }
     }
 
-    func refresh() async {
-        guard settings.isConfigured else {
+    private func refresh() async -> Bool {
+        guard let url = requestURL else {
             index = nil
-            return
+            return true
         }
-        guard let url = requestURL else { return }
-
         do {
-            let (data, _) = try await URLSession.shared.data(from: url)
-            index = try Self.decode(data)
+            let latest = try Self.decode(await HTTP.get(url))
+            try Task.checkCancellation()
+            index = latest
+            updatedAt = .now
+            return true
         } catch {
-            // Keep the last reading: a failed poll shouldn't blank the menu bar.
+            // Keep the last reading for a while: one failed poll shouldn't blank the menu bar.
+            if !Task.isCancelled, Date.now.timeIntervalSince(updatedAt) > WeatherMonitor.maximumAge { index = nil }
+            return false
         }
     }
 
@@ -128,9 +118,4 @@ final class AirQualityMonitor {
     var symbolName: String { band?.symbolName ?? "aqi.medium" }
 
     var statusBarText: String { index.map(String.init) ?? "—" }
-
-    var popoverText: String {
-        guard let index, let band else { return "Loading…" }
-        return "\(index) · \(band.label)"
-    }
 }

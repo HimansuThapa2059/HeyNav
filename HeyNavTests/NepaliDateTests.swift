@@ -2,11 +2,8 @@ import Foundation
 import Testing
 @testable import HeyNav
 
-/// The conversion table is hand-maintained and its boundaries are silently load-bearing:
-/// outside them `from(adDate:)` returns nil and the menu bar falls back to an em dash.
 struct NepaliDateTests {
     private func ad(_ year: Int, _ month: Int, _ day: Int) -> Date {
-        // Same calendar NepaliDate itself uses, so both agree on the local day.
         var calendar = Calendar(identifier: .gregorian)
         calendar.timeZone = .current
         return calendar.date(from: DateComponents(year: year, month: month, day: day))!
@@ -28,9 +25,6 @@ struct NepaliDateTests {
         #expect(NepaliDate.from(adDate: ad(2026, 8, 25)).map { [$0.year, $0.month, $0.day] } == [2083, 5, 9])
     }
 
-    /// The table ends at BS 2088, which is AD 2032-04-13. This is a documented limit,
-    /// not a bug - the official calendar isn't published further out - so the contract
-    /// is that it degrades to nil rather than returning a wrong date.
     @Test func lastCoveredDayConverts() {
         #expect(NepaliDate.from(adDate: ad(2032, 4, 13)).map { [$0.year, $0.month, $0.day] } == [2088, 12, 30])
     }
@@ -46,8 +40,6 @@ struct NepaliDateTests {
         }
     }
 
-    /// Numeric styles pad for stable width; named styles don't, because nobody writes
-    /// "Bhadra 09" by hand.
     @Test func formattingStyles() {
         let date = NepaliDate(year: 2083, month: 5, day: 9)
         #expect(date.formatted(style: .englishNumeric) == "2083-05-09")

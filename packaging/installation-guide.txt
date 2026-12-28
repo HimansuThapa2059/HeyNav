@@ -14,7 +14,19 @@ Opening HeyNav for the first time
 
 4.  Click Open on the dialog that appears.
 
-That's it — only needed once. HeyNav opens normally from then on.
+That's it — only needed once per download. HeyNav opens normally from
+then on.
+
+Look for today's Nepali date at the top right of your screen. HeyNav has
+no Dock icon. If you can't see it, open HeyNav again and its Settings
+will appear.
+
+
+Updating from an older version
+------------------------------
+
+Quit HeyNav first, drag the new version over the old one, then open it
+once. Until you do, it won't start at login.
 
 
 Why does macOS block it?

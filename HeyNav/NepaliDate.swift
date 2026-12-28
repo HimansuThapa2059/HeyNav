@@ -1,6 +1,6 @@
 import Foundation
 
-struct NepaliDate {
+struct NepaliDate: Equatable {
     let year: Int
     let month: Int
     let day: Int
@@ -156,6 +156,27 @@ struct NepaliDate {
         return NepaliDate(year: bsYear, month: bsMonth, day: bsDay)
     }
 
+    static func daysInMonth(year: Int, month: Int) -> Int? {
+        guard (1...12).contains(month), let row = calendarData.first(where: { $0[0] == year }) else { return nil }
+        return row[month]
+    }
+
+    var adDate: Date? {
+        guard let length = Self.daysInMonth(year: year, month: month), (1...length).contains(day) else { return nil }
+        let earlierYears = Self.calendarData.prefix { $0[0] < year }.reduce(0) { $0 + $1[13] }
+        let earlierMonths = Self.calendarData[year - 2000][1..<month].reduce(0, +)
+        let calendar = Calendar(identifier: .gregorian)
+        return calendar.date(from: DateComponents(year: 1943, month: 4, day: 14 + earlierYears + earlierMonths + day - 1))
+    }
+
+    static func monthName(_ month: Int, devanagari: Bool) -> String {
+        (devanagari ? monthNamesNepali : monthNamesEnglish)[month - 1]
+    }
+
+    static func digits(_ value: Int, devanagari: Bool) -> String {
+        devanagari ? Self.devanagari(value) : String(value)
+    }
+
     func formatted(style: DateStyle) -> String {
         guard (1...12).contains(month) else { return "—" }
 
@@ -190,5 +211,35 @@ struct NepaliDate {
     private static func devanagari(_ value: Int, padded: Bool = false) -> String {
         let raw = padded ? String(format: "%02d", value) : String(value)
         return String(raw.map { devanagariDigits[$0] ?? $0 })
+    }
+}
+
+struct NepaliMonth: Equatable {
+    struct Day: Equatable, Identifiable {
+        let day: Int
+        let adDate: Date
+        var id: Int { day }
+    }
+
+    let year: Int
+    let month: Int
+    let leadingBlanks: Int
+    let days: [Day]
+
+    init?(year: Int, month: Int) {
+        guard let length = NepaliDate.daysInMonth(year: year, month: month) else { return nil }
+        let days = (1...length).compactMap { day in
+            NepaliDate(year: year, month: month, day: day).adDate.map { Day(day: day, adDate: $0) }
+        }
+        guard let first = days.first else { return nil }
+        self.year = year
+        self.month = month
+        self.days = days
+        leadingBlanks = Calendar(identifier: .gregorian).component(.weekday, from: first.adDate) - 1
+    }
+
+    func adding(months: Int) -> NepaliMonth? {
+        let index = year * 12 + month - 1 + months
+        return NepaliMonth(year: index / 12, month: index % 12 + 1)
     }
 }

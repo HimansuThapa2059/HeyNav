@@ -6,7 +6,7 @@ import Observation
 final class BatteryMonitor {
     var level: Int = 0
     var isCharging: Bool = false
-    var isPluggedIn: Bool = false
+    private(set) var hasBattery = false
 
     @ObservationIgnored private var runLoopSource: CFRunLoopSource?
 
@@ -39,6 +39,8 @@ final class BatteryMonitor {
             return
         }
 
+        hasBattery = true
+
         if let currentCapacity = description[kIOPSCurrentCapacityKey] as? Int {
             level = currentCapacity
         }
@@ -46,27 +48,5 @@ final class BatteryMonitor {
         if let charging = description[kIOPSIsChargingKey] as? Bool {
             isCharging = charging
         }
-
-        if let state = description[kIOPSPowerSourceStateKey] as? String {
-            isPluggedIn = state == kIOPSACPowerValue
-        }
     }
-
-    static func symbolName(forLevel level: Int) -> String {
-        switch level {
-        case ..<13: return "battery.0"
-        case ..<38: return "battery.25"
-        case ..<63: return "battery.50"
-        case ..<88: return "battery.75"
-        default: return "battery.100"
-        }
-    }
-
-    static func displayText(level: Int, isCharging: Bool) -> String {
-        isCharging ? "\(level)%⚡︎" : "\(level)%"
-    }
-
-    var symbolName: String { Self.symbolName(forLevel: level) }
-
-    var displayText: String { Self.displayText(level: level, isCharging: isCharging) }
 }

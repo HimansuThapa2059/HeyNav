@@ -18,7 +18,7 @@ final class WeatherSettings {
         var apiValue: String { rawValue }
     }
 
-    private static let placeKey = "weatherPlace"
+    static let placeKey = "weatherPlace"
     private static let unitKey = "temperatureUnit"
 
     @ObservationIgnored private let defaults: UserDefaults
@@ -81,8 +81,7 @@ enum Geocoder {
         ]
         guard let url = components?.url else { return [] }
 
-        let (data, _) = try await URLSession.shared.data(from: url)
-        return try decode(data)
+        return try decode(await HTTP.get(url))
     }
 
     static func decode(_ data: Data) throws -> [Place] {

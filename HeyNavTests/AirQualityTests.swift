@@ -3,7 +3,6 @@ import Testing
 @testable import HeyNav
 
 struct AirQualityTests {
-    /// Boundaries of the US AQI scale, checked on both sides of each break.
     @Test(arguments: [
         (0, "Good"), (50, "Good"),
         (51, "Moderate"), (100, "Moderate"),
@@ -52,7 +51,6 @@ struct AirQualityTests {
 }
 
 extension MenuItemStoreTests {
-    /// Air quality needs the same coordinates weather does, so it must be gated too.
     @Test func airQualityNeedsALocationBeforeItCanBePinned() {
         let suite = "HeyNavTests.\(UUID().uuidString)"
         let defaults = UserDefaults(suiteName: suite)!

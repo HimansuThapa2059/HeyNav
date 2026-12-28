@@ -1,7 +1,6 @@
 import SwiftUI
 
 struct ContentView: View {
-    let store: MenuItemStore
     let dateSettings: DateDisplaySettings
     let dayObserver: DayObserver
     let batteryMonitor: BatteryMonitor
@@ -9,182 +8,186 @@ struct ContentView: View {
     let airQualityMonitor: AirQualityMonitor
     let weatherSettings: WeatherSettings
     let meetingMonitor: MeetingMonitor
-    let onOpenSettings: () -> Void
+    let onOpenSettings: (_ choosingCity: Bool) -> Void
+    let onOpenURL: (URL) -> Void
 
-    var widgetItems: [MenuItem] {
-        store.items.filter { $0.size == .widget }
-    }
+    private static let meetingLimit = 5
+    private static let weekdaysNepali = [
+        "आइतबार", "सोमबार", "मंगलबार", "बुधबार", "बिहीबार", "शुक्रबार", "शनिबार"
+    ]
 
-    var iconItems: [MenuItem] {
-        store.items.filter { $0.size == .icon }
-    }
+    @State private var showsAllMeetings = false
+
+    private var devanagari: Bool { dateSettings.dateStyle.usesDevanagari }
 
     var body: some View {
-        VStack(alignment: .leading, spacing: 0) {
-            sectionHeader(
-                title: "Widget · pick \(MenuItemStore.widgetPinLimit)",
-                count: "\(store.pinnedCount(for: .widget)) / \(MenuItemStore.widgetPinLimit)"
-            )
-            ForEach(widgetItems) { item in
-                itemRow(item)
-            }
-
-            Divider().padding(.vertical, 6)
-
-            sectionHeader(
-                title: "Icons · pick up to \(MenuItemStore.iconPinLimit)",
-                count: "\(store.pinnedCount(for: .icon)) / \(MenuItemStore.iconPinLimit)"
-            )
-            ForEach(iconItems) { item in
-                itemRow(item)
-            }
-
-            Divider().padding(.vertical, 6)
-
-            Button {
-                onOpenSettings()
-            } label: {
-                bottomLabel(icon: "gearshape", title: "Open Settings")
-            }
-            .buttonStyle(.plain)
-
-            Button {
-                NSApplication.shared.terminate(nil)
-            } label: {
-                bottomLabel(icon: "power", title: "Quit")
-            }
-            .buttonStyle(.plain)
+        VStack(spacing: 14) {
+            today
+            stats
+            MonthView(today: dayObserver.today, devanagari: devanagari)
+                .id(dayObserver.today)
+            Divider()
+            meetings
+            Divider()
+            footer
         }
-        .padding(12)
-        .frame(width: 280)
+        .padding(16)
+        .frame(width: 300)
     }
 
-    private func sectionHeader(title: String, count: String?) -> some View {
-        HStack {
-            Text(title.uppercased())
-                .font(.system(size: 10, weight: .semibold))
+    private var today: some View {
+        let date = NepaliDate.from(adDate: dayObserver.today)
+        let weekday = Calendar(identifier: .gregorian).component(.weekday, from: dayObserver.today) - 1
+        return VStack(spacing: 0) {
+            Text(devanagari ? Self.weekdaysNepali[weekday] : dayObserver.today.formatted(.dateTime.weekday(.wide)))
+                .font(.system(size: 13))
                 .foregroundStyle(.secondary)
-            Spacer()
-            if let count {
-                Text(count)
-                    .font(.system(size: 10, weight: .medium))
-                    .foregroundStyle(Color.accentColor)
+            Text(date.map { NepaliDate.digits($0.day, devanagari: devanagari) } ?? "—")
+                .font(.system(size: 60, weight: .semibold))
+            if let date {
+                Text("\(NepaliDate.monthName(date.month, devanagari: devanagari)) \(NepaliDate.digits(date.year, devanagari: devanagari))")
+                    .font(.system(size: 17, weight: .medium))
             }
+            Text(dayObserver.today.formatted(date: .long, time: .omitted))
+                .font(.system(size: 12))
+                .foregroundStyle(.secondary)
+                .padding(.top, 3)
         }
-        .padding(.horizontal, 4)
-        .padding(.vertical, 4)
+        .accessibilityElement(children: .combine)
     }
 
-    private func itemRow(_ item: MenuItem) -> some View {
-        let needsSetup = store.needsSetup(item)
-        let disabled = !item.isPinned && !store.canPin(item)
-
-        return HStack(spacing: 8) {
-            Image(systemName: iconName(for: item.id))
-                .font(.system(size: 14))
-                .foregroundStyle(.secondary)
-                .frame(width: 18)
-
-            VStack(alignment: .leading, spacing: 1) {
-                HStack(spacing: 4) {
-                    Text(item.title)
-                        .font(.system(size: 11))
-                        .foregroundStyle(.secondary)
-                    if needsSetup {
-                        Text("(setup needed)")
-                            .font(.system(size: 11))
-                            .foregroundStyle(Color.accentColor)
-                    }
+    private var stats: some View {
+        HStack(spacing: 10) {
+            if let place = weatherSettings.place {
+                stat(weatherMonitor.statusBarText, help: weatherDetail(place)) {
+                    Image(systemName: weatherMonitor.symbolName)
                 }
-                Text(previewValue(for: item.id))
-                    .font(.system(size: 13, weight: .medium))
+                separator
+                stat(airQualityMonitor.statusBarText, help: airQualityMonitor.band.map { "Air quality: \($0.label)" } ?? "Air quality unavailable") {
+                    Image(systemName: airQualityMonitor.symbolName)
+                }
+            } else {
+                Button("Add weather…") { onOpenSettings(true) }.controlSize(.small)
             }
-
-            Spacer()
-
-            Button {
-                store.togglePin(item.id)
-            } label: {
-                Image(systemName: item.isPinned ? "pin.fill" : "pin")
-                    .font(.system(size: 12))
-                    .foregroundStyle(item.isPinned ? Color.accentColor : Color.secondary)
+            if batteryMonitor.hasBattery {
+                separator
+                stat("\(batteryMonitor.level)%", help: batteryMonitor.isCharging ? "Charging" : "Battery") {
+                    BatteryIcon(level: batteryMonitor.level, isCharging: batteryMonitor.isCharging)
+                }
             }
-            .buttonStyle(.plain)
-            .disabled(disabled)
-            .help(needsSetup ? "Choose a location in Settings first" : "")
         }
-        .opacity(disabled ? 0.4 : 1.0)
-        .padding(.horizontal, 4)
-        .padding(.vertical, 6)
-        .contentShape(Rectangle())
-        .onTapGesture {
-            if needsSetup {
-                onOpenSettings()
-            } else if item.id == .meeting, meetingMonitor.access == .denied {
+        .font(.system(size: 13))
+    }
+
+    private var separator: some View {
+        Rectangle().frame(width: 1, height: 13).opacity(0.4)
+    }
+
+    private func stat(_ value: String, help: String, @ViewBuilder icon: () -> some View) -> some View {
+        HStack(spacing: 5) {
+            icon()
+            Text(value).monospacedDigit()
+        }
+        .help(help)
+        .accessibilityElement(children: .ignore)
+        .accessibilityLabel("\(help), \(value)")
+    }
+
+    private func weatherDetail(_ place: WeatherSettings.Place) -> String {
+        guard let conditions = weatherMonitor.conditions else { return "\(place.name): weather unavailable" }
+        var parts = ["\(place.name): \(conditions.summary)", "feels like \(conditions.feelsLike)°"]
+        if let high = conditions.high, let low = conditions.low { parts.append("high \(high)°, low \(low)°") }
+        return parts.joined(separator: ", ")
+    }
+
+    @ViewBuilder
+    private var meetings: some View {
+        switch meetingMonitor.access {
+        case .notDetermined:
+            prompt("Show your upcoming meetings here", symbol: "calendar.badge.clock", button: "Connect") {
+                Task { await meetingMonitor.requestAccess() }
+            }
+        case .denied:
+            prompt("HeyNav can’t read your calendar", symbol: "calendar.badge.exclamationmark", button: "Allow…") {
                 meetingMonitor.openCalendarPrivacySettings()
             }
+        case .granted:
+            if let next = Meeting.mostRelevant(in: meetingMonitor.meetings, at: meetingMonitor.now) {
+                let others = meetingMonitor.meetings.filter { $0.id != next.id }
+                VStack(alignment: .leading, spacing: 8) {
+                    if showsAllMeetings {
+                        ForEach(meetingMonitor.meetings.prefix(Self.meetingLimit)) { meetingRow($0) }
+                    } else {
+                        meetingRow(next)
+                    }
+                    if !others.isEmpty {
+                        Button(showsAllMeetings ? "Show less" : "\(others.count) more") { showsAllMeetings.toggle() }
+                            .buttonStyle(.plain)
+                            .font(.system(size: 11))
+                            .foregroundStyle(.secondary)
+                            .padding(.leading, 11)
+                    }
+                }
+            } else {
+                Text(meetingMonitor.emptyText)
+                    .font(.system(size: 12))
+                    .foregroundStyle(.secondary)
+                    .frame(maxWidth: .infinity)
+            }
         }
     }
 
-    private func bottomLabel(icon: String, title: String) -> some View {
+    private func meetingRow(_ meeting: Meeting) -> some View {
         HStack(spacing: 8) {
-            Image(systemName: icon)
-                .font(.system(size: 13))
+            Capsule()
+                .fill(meeting.color.map { Color(nsColor: $0) } ?? .accentColor)
+                .frame(width: 3, height: 28)
+            VStack(alignment: .leading, spacing: 1) {
+                Text(meeting.title)
+                    .font(.system(size: 13, weight: .medium))
+                    .lineLimit(1)
+                Text(meetingDetail(meeting))
+                    .font(.system(size: 11))
+                    .foregroundStyle(.secondary)
+            }
+            Spacer(minLength: 0)
+            if let url = meeting.joinURL {
+                Button("Join") { onOpenURL(url) }
+                    .controlSize(.small)
+                    .help(url.absoluteString)
+            }
+        }
+    }
+
+    private func meetingDetail(_ meeting: Meeting) -> String {
+        let now = meetingMonitor.now
+        guard meeting.isUnderway(at: now) else {
+            return meeting.timing(at: now).prefix(1).uppercased() + meeting.timing(at: now).dropFirst()
+        }
+        return "Now, until \(meeting.endDate.formatted(date: .omitted, time: .shortened))"
+    }
+
+    private func prompt(
+        _ text: String, symbol: String, button: String, action: @escaping () -> Void
+    ) -> some View {
+        HStack(spacing: 8) {
+            Image(systemName: symbol).foregroundStyle(.secondary)
+            Text(text)
+                .font(.system(size: 12))
                 .foregroundStyle(.secondary)
-            Text(title)
-                .font(.system(size: 13))
+                .fixedSize(horizontal: false, vertical: true)
+            Spacer(minLength: 0)
+            Button(button, action: action).controlSize(.small)
+        }
+    }
+
+    private var footer: some View {
+        HStack {
+            Button { onOpenSettings(false) } label: { Label("Settings", systemImage: "gearshape") }
             Spacer()
+            Button { NSApp.terminate(nil) } label: { Label("Quit", systemImage: "power") }
         }
-        .padding(.horizontal, 4)
-        .padding(.vertical, 6)
-        .contentShape(Rectangle())
+        .buttonStyle(.borderless)
+        .font(.system(size: 12))
     }
-
-    private func iconName(for id: MenuItemID) -> String {
-        switch id {
-        case .nepaliDate: return "calendar"
-        case .meeting: return "calendar.badge.clock"
-        case .battery: return batteryMonitor.symbolName
-        case .weather: return "sun.max"
-        case .airQuality: return airQualityMonitor.symbolName
-        }
-    }
-
-    private func previewValue(for id: MenuItemID) -> String {
-        switch id {
-        case .nepaliDate:
-            return NepaliDate.from(adDate: dayObserver.today)?.formatted(style: dateSettings.dateStyle) ?? "—"
-        case .meeting:
-            return meetingMonitor.popoverText
-        case .battery:
-            return batteryMonitor.displayText
-        case .airQuality:
-            guard weatherSettings.isConfigured else {
-                return "Choose a location in Settings"
-            }
-            return airQualityMonitor.popoverText
-        case .weather:
-            guard weatherSettings.isConfigured else {
-                return "Choose a location in Settings"
-            }
-            if let temp = weatherMonitor.temperature {
-                return "\(temp)°"
-            }
-            return "Loading…"
-        }
-    }
-}
-
-#Preview {
-    ContentView(
-        store: MenuItemStore(),
-        dateSettings: DateDisplaySettings(),
-        dayObserver: DayObserver(),
-        batteryMonitor: BatteryMonitor(),
-        weatherMonitor: WeatherMonitor(settings: WeatherSettings()),
-        airQualityMonitor: AirQualityMonitor(settings: WeatherSettings()),
-        weatherSettings: WeatherSettings(),
-        meetingMonitor: MeetingMonitor(settings: MeetingSettings()),
-        onOpenSettings: {}
-    )
 }

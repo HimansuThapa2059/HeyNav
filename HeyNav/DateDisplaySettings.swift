@@ -13,6 +13,13 @@ enum DateStyle: String, CaseIterable, Identifiable {
 
     var id: String { rawValue }
 
+    var usesDevanagari: Bool {
+        switch self {
+        case .englishNumeric, .englishNamed, .englishNamedDayFirst, .englishNamedShort: return false
+        case .nepaliNumeric, .nepaliNamed, .nepaliNamedDayFirst, .nepaliNamedShort: return true
+        }
+    }
+
     var label: String {
         switch self {
         case .englishNumeric: return "2083-05-09"
@@ -29,7 +36,7 @@ enum DateStyle: String, CaseIterable, Identifiable {
 
 @Observable
 final class DateDisplaySettings {
-    private static let storageKey = "dateStyle"
+    static let storageKey = "dateStyle"
 
     @ObservationIgnored private let defaults: UserDefaults
 

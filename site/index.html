@@ -3,11 +3,11 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
-<title>HeyNav — your day, in the menu bar</title>
-<meta name="description" content="The Nepali date, battery, weather, air quality and your next meeting — in the macOS menu bar. Free and open source.">
+<title>HeyNav — today's Nepali date in your Mac's menu bar</title>
+<meta name="description" content="Today's Nepali date (Bikram Sambat), always in your Mac's menu bar, with weather, air quality and your next meeting. Free and open source.">
 <meta property="og:title" content="HeyNav">
-<meta property="og:description" content="Your day, in the menu bar. Free and open source, for macOS.">
-<meta property="og:image" content="screenshot.png">
+<meta property="og:description" content="Today's Nepali date, always in your Mac's menu bar. Free and open source.">
+<meta property="og:image" content="https://heynav.vercel.app/screenshot.png">
 <meta name="twitter:card" content="summary_large_image">
 <link rel="icon" type="image/png" sizes="32x32" href="favicon-32.png">
 <link rel="icon" type="image/png" sizes="256x256" href="icon.png">
@@ -32,7 +32,6 @@
   .wrap { max-width:640px; margin:0 auto; padding:0 24px; }
   a { color:var(--accent); }
 
-  /* Hero */
   .hero { text-align:center; padding:100px 0 0; }
   .hero h1 {
     font-size:clamp(42px,8vw,64px); line-height:1; letter-spacing:-.035em; font-weight:650;
@@ -49,24 +48,22 @@
   .btn:hover { transform:translateY(-1px); opacity:.9; }
   .meta { display:block; margin-top:13px; font-size:13.5px; color:var(--muted); }
 
-  /* Shot */
   figure { margin:56px 0 0; text-align:center; }
   figure img {
-    width:100%; max-width:400px; height:auto; border-radius:14px;
+    width:min(860px, 100vw - 32px); max-width:none; height:auto;
+    position:relative; left:50%; transform:translateX(-50%); border-radius:14px;
     box-shadow:0 1px 2px rgba(0,0,0,.1), 0 24px 60px -18px rgba(0,0,0,.45);
   }
 
-  /* Features */
   .grid {
     display:grid; grid-template-columns:repeat(2,1fr); gap:1px;
     background:var(--line); border:1px solid var(--line); border-radius:14px;
-    overflow:hidden; margin:88px 0 0;
+    overflow:hidden; margin:40px 0 0;
   }
   .grid div { background:var(--bg); padding:22px 20px; }
   .grid h3 { font-size:15px; font-weight:600; margin-bottom:4px; }
   .grid p { font-size:14px; color:var(--muted); line-height:1.45; }
 
-  /* Sections */
   section { margin:88px 0 0; }
   h2 { font-size:13px; font-weight:600; letter-spacing:.08em; text-transform:uppercase; color:var(--muted); margin-bottom:20px; }
   ol { list-style:none; counter-reset:s; }
@@ -106,31 +103,40 @@
 
   <header class="hero">
     <h1>HeyNav</h1>
-    <p>Your day, in the menu bar.</p>
+    <p>Today's Nepali date, always in your menu bar.</p>
     <a class="btn" href="https://github.com/HimansuThapa2059/HeyNav/releases/latest">Download for macOS</a>
     <span class="meta">Free &amp; open source · macOS 26.5+</span>
   </header>
 
   <figure>
-    <img src="screenshot.png" alt="HeyNav showing the Nepali date, battery, weather and air quality in the macOS menu bar, with its popover open">
+    <img src="screenshot.png" alt="HeyNav in the macOS menu bar, with its popover showing the Nepali date 2083 Poush 13, the English date, weather, air quality and this week">
   </figure>
+
+  <section>
+    <h2>Why</h2>
+    <p class="lede">
+      Online, everything runs on the English date. In Nepal, daily life runs on the Nepali one,
+      and it's easy to lose track. <strong>You shouldn't have to search the web to know what day
+      it is.</strong> HeyNav keeps it where you're already looking.
+    </p>
+  </section>
 
   <div class="grid">
     <div>
       <h3>Nepali date</h3>
-      <p>Bikram Sambat, eight formats, Devanagari or Latin.</p>
+      <p>2083 Poush 13, just Poush 13, or पुष १३. You choose.</p>
+    </div>
+    <div>
+      <h3>Nepali calendar</h3>
+      <p>This week or the full month, with English dates underneath.</p>
     </div>
     <div>
       <h3>Weather &amp; air</h3>
       <p>Temperature and AQI for any city you pick.</p>
     </div>
     <div>
-      <h3>Battery</h3>
-      <p>Charge level, and whether it's charging.</p>
-    </div>
-    <div>
       <h3>Next meeting</h3>
-      <p>From your calendar, over a window you choose.</p>
+      <p>From your calendar, with one click to join the call.</p>
     </div>
   </div>
 
@@ -140,13 +146,13 @@
       <li>Open the downloaded <code>.dmg</code> and drag HeyNav to Applications.</li>
       <li>Launch it. macOS blocks it — click <strong>Done</strong>.</li>
       <li>Open <strong>System Settings → Privacy &amp; Security</strong>, scroll to <strong>Security</strong>, and click <strong>Open Anyway</strong>.</li>
-      <li>Click <strong>Open</strong> on the dialog that follows. Once only.</li>
+      <li>Click <strong>Open</strong> on the dialog that follows. You do this once per download.</li>
     </ol>
 
     <details>
       <summary>Why does macOS block it?</summary>
       <p>macOS says it "could not verify HeyNav is free of malware". It hasn't found anything — it just can't check an app with no paid developer account behind it, and HeyNav is free.</p>
-      <p>HeyNav is free and the source is public, so there's no account behind it. You can read every line, or build it yourself and skip this entirely.</p>
+      <p>The source is public, so you can read every line, or build it yourself and skip this entirely.</p>
       <p>If you'd rather use the terminal:</p>
       <pre><code>xattr -dr com.apple.quarantine /Applications/HeyNav.app</code></pre>
     </details>
@@ -155,18 +161,18 @@
   <section>
     <h2>Privacy</h2>
     <p class="lede">
-      No account, no analytics, no telemetry. HeyNav is sandboxed and asks for
-      <strong>calendar access</strong> only to read your next event, and
-      <strong>network access</strong> only to fetch weather from
-      <a href="https://open-meteo.com">Open-Meteo</a>. Decline either — the rest keeps working.
+      No account, no analytics, no telemetry. HeyNav is sandboxed.
+      <strong>Calendar access</strong> is optional, and nothing from your calendar leaves your Mac.
+      Weather comes from <a href="https://open-meteo.com">Open-Meteo</a>, which receives only
+      the city in Settings and your city searches.
     </p>
   </section>
 
   <section>
     <h2>Updates</h2>
     <p class="lede">
-      HeyNav can't update itself — unsigned apps aren't allowed to. When a new version lands,
-      download it and drag it over the old one. Your settings are kept.
+      HeyNav can't update itself. When a new version lands, quit HeyNav, drag the new one over
+      the old, then open it once so it can start at login. Your settings are kept.
     </p>
   </section>
 
