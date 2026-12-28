@@ -12,7 +12,6 @@ struct MenuItemStoreTests {
         return defaults
     }
 
-    /// Weather has no default location, so it must not be pinnable until one is set.
     @Test func anItemNeedingSetupCannotBePinned() {
         let store = MenuItemStore(defaults: makeDefaults(), isSetUp: { $0 != .weather })
         let weather = store.items.first { $0.id == .weather }!
@@ -22,7 +21,6 @@ struct MenuItemStoreTests {
         store.togglePin(.weather)
         #expect(store.items.first { $0.id == .weather }?.isPinned == false)
 
-        // Other items are unaffected.
         store.togglePin(.battery)
         #expect(store.items.first { $0.id == .battery }?.isPinned == true)
     }
@@ -38,8 +36,6 @@ struct MenuItemStoreTests {
         #expect(store.items.first { $0.id == .weather }?.isPinned == true)
     }
 
-    /// A location can be cleared between launches, so a saved pin isn't proof the item
-    /// is still usable.
     @Test func aSavedPinForAnUnsetItemIsDroppedOnLoad() {
         let defaults = makeDefaults()
         defaults.set(["weather", "battery"], forKey: "pinnedItems")
@@ -54,8 +50,6 @@ struct MenuItemStoreTests {
         #expect(store.items.allSatisfy { !$0.isPinned })
     }
 
-    /// The behaviour that was previously impossible: the old canPin guard refused any
-    /// icon while a widget was pinned, contradicting the popover's two sections.
     @Test func aWidgetAndThreeIconsCanBePinnedTogether() {
         let store = MenuItemStore(defaults: makeDefaults())
         store.togglePin(.nepaliDate)
@@ -69,7 +63,7 @@ struct MenuItemStoreTests {
     @Test func sizeLimitsAreEnforcedIndependently() {
         let store = MenuItemStore(defaults: makeDefaults())
         store.togglePin(.nepaliDate)
-        store.togglePin(.meeting)   // second widget - refused
+        store.togglePin(.meeting)
         #expect(store.pinnedCount(for: .widget) == MenuItemStore.widgetPinLimit)
         #expect(store.items.first { $0.id == .meeting }?.isPinned == false)
     }
@@ -78,8 +72,8 @@ struct MenuItemStoreTests {
         let store = MenuItemStore(defaults: makeDefaults())
         store.togglePin(.nepaliDate)
         store.togglePin(.meeting)
-        store.togglePin(.nepaliDate)   // unpin
-        store.togglePin(.meeting)      // now fits
+        store.togglePin(.nepaliDate)
+        store.togglePin(.meeting)
         #expect(store.items.first { $0.id == .meeting }?.isPinned == true)
     }
 
@@ -96,7 +90,6 @@ struct MenuItemStoreTests {
 
     @Test func aStaleOverLimitBlobIsClampedOnLoad() {
         let defaults = makeDefaults()
-        // More icons than the limit allows, as an older build or a hand edit could leave.
         defaults.set(["battery", "weather", "nepaliDate", "meeting"], forKey: "pinnedItems")
 
         let store = MenuItemStore(defaults: defaults)
@@ -106,8 +99,48 @@ struct MenuItemStoreTests {
 
     @Test func unknownIdentifiersAreIgnored() {
         let defaults = makeDefaults()
-        defaults.set(["network", "battery"], forKey: "pinnedItems")   // .network was removed
+        defaults.set(["network", "battery"], forKey: "pinnedItems")
         let store = MenuItemStore(defaults: defaults)
         #expect(store.items.filter(\.isPinned).map(\.id) == [.battery])
+    }
+
+    @Test func movingAnItemSurvivesAReloadAndKeepsPins() {
+        let defaults = makeDefaults()
+        let store = MenuItemStore(defaults: defaults)
+        store.togglePin(.nepaliDate)
+        store.togglePin(.weather)
+        store.togglePin(.battery)
+        store.move(.battery, to: 2)
+        #expect(store.items.map(\.id) == [.nepaliDate, .meeting, .battery, .weather, .airQuality])
+
+        let reloaded = MenuItemStore(defaults: defaults)
+        #expect(reloaded.items.map(\.id) == store.items.map(\.id))
+        #expect(reloaded.items.filter(\.isPinned).map(\.id) == [.nepaliDate, .battery, .weather])
+    }
+
+    @Test func movingPastTheEndsStopsThere() {
+        let store = MenuItemStore(defaults: makeDefaults())
+        store.move(.weather, to: 99)
+        #expect(store.items.last?.id == .weather)
+        store.move(.weather, to: -5)
+        #expect(store.items.map(\.id) == [.nepaliDate, .meeting, .weather, .airQuality, .battery])
+        #expect(store.items.count == MenuItemID.allCases.count)
+    }
+
+    @Test func anItemMissingFromTheSavedOrderIsStillListed() {
+        let defaults = makeDefaults()
+        defaults.set(["battery", "removedItem", "nepaliDate"], forKey: "itemOrder")
+        let store = MenuItemStore(defaults: defaults)
+        #expect(store.items.map(\.id) == [.nepaliDate, .meeting, .battery, .weather, .airQuality])
+    }
+
+    @Test func choosingTheMeetingReplacesTheDate() {
+        let store = MenuItemStore(defaults: makeDefaults())
+        store.togglePin(.weather)
+        store.pinnedWidget = .nepaliDate
+        store.pinnedWidget = .meeting
+        #expect(store.items.filter(\.isPinned).map(\.id) == [.meeting, .weather])
+        store.pinnedWidget = nil
+        #expect(store.items.filter(\.isPinned).map(\.id) == [.weather])
     }
 }

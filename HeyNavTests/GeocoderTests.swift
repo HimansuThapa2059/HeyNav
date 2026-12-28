@@ -2,8 +2,6 @@ import Foundation
 import Testing
 @testable import HeyNav
 
-/// Decoding is checked against real Open-Meteo response bodies rather than a live call,
-/// so the suite stays hermetic.
 struct GeocoderTests {
     @Test func decodesASearchResult() throws {
         let json = """

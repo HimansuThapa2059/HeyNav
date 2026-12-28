@@ -10,8 +10,6 @@ struct WeatherSettingsTests {
         return defaults
     }
 
-    /// There is deliberately no default location - guessing one would quietly show
-    /// someone else's weather.
     @Test func startsUnconfigured() {
         let settings = WeatherSettings(defaults: makeDefaults())
         #expect(settings.place == nil)
@@ -61,7 +59,7 @@ struct DateDisplaySettingsTests {
         defaults.removePersistentDomain(forName: suite)
 
         let settings = DateDisplaySettings(defaults: defaults)
-        #expect(settings.dateStyle == .nepaliNamed)   // default
+        #expect(settings.dateStyle == .nepaliNamed)
         settings.dateStyle = .englishNumeric
 
         #expect(DateDisplaySettings(defaults: defaults).dateStyle == .englishNumeric)

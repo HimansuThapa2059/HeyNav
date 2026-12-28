@@ -1,158 +1,207 @@
 import SwiftUI
 
 struct SettingsView: View {
+    @State var isChoosingCity = false
+    let store: MenuItemStore
     @Bindable var settings: DateDisplaySettings
     @Bindable var weatherSettings: WeatherSettings
     @Bindable var meetingSettings: MeetingSettings
+    let meetingMonitor: MeetingMonitor
     let dayObserver: DayObserver
-    let launchAtLogin: LaunchAtLogin
-
-    private enum Tab: String, CaseIterable, Identifiable {
-        case general, date, calendar, location
-        var id: String { rawValue }
-        var label: String {
-            switch self {
-            case .general: return "General"
-            case .date: return "Date"
-            case .calendar: return "Calendar"
-            case .location: return "Location"
-            }
-        }
-    }
-
-    @State private var tab: Tab = .general
-
-    var body: some View {
-        VStack(spacing: 0) {
-            Picker("", selection: $tab) {
-                ForEach(Tab.allCases) { tab in
-                    Text(tab.label).tag(tab)
-                }
-            }
-            .pickerStyle(.segmented)
-            .labelsHidden()
-            .padding(.horizontal, 16)
-            .padding(.vertical, 12)
-
-            Divider()
-
-            Group {
-                switch tab {
-                case .general:
-                    GeneralSettingsView(weatherSettings: weatherSettings, launchAtLogin: launchAtLogin)
-                case .date:
-                    DisplaySettingsView(settings: settings, dayObserver: dayObserver)
-                case .calendar:
-                    CalendarSettingsView(meetingSettings: meetingSettings)
-                case .location:
-                    LocationSettingsView(weatherSettings: weatherSettings)
-                }
-            }
-            .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .top)
-        }
-        .frame(width: 460, height: 420)
-    }
-}
-
-private struct GeneralSettingsView: View {
-    @Bindable var weatherSettings: WeatherSettings
     let launchAtLogin: LaunchAtLogin
 
     var body: some View {
         Form {
+            Section("Date or meeting") {
+                Picker("Show in menu bar", selection: widget) {
+                    Text("Today's date").tag(MenuItemID?.some(.nepaliDate))
+                    Text("Upcoming meeting").tag(MenuItemID?.some(.meeting))
+                    Text("Neither").tag(MenuItemID?.none)
+                }
+                dateFormat
+            }
+
             Section {
-                Toggle("Launch HeyNav at login", isOn: Binding(
-                    get: { launchAtLogin.isEnabled },
-                    set: { launchAtLogin.setEnabled($0) }
-                ))
-                if let errorMessage = launchAtLogin.errorMessage {
-                    Text(errorMessage)
-                        .font(.caption)
-                        .foregroundStyle(.red)
-                }
+                IconList(store: store) { isChoosingCity = true }
+            } header: {
+                Text("Icons")
+            } footer: {
+                Text("Drag to reorder.")
+                    .font(.caption)
+                    .foregroundStyle(.secondary)
+                    .frame(maxWidth: .infinity, alignment: .leading)
             }
 
-            Section("Temperature") {
-                Picker("Unit", selection: $weatherSettings.unit) {
-                    ForEach(WeatherSettings.Unit.allCases) { unit in
-                        Text(unit.label).tag(unit)
-                    }
+            Section {
+                LabeledContent("City") {
+                    Button(weatherSettings.place?.name ?? "Choose…") { isChoosingCity = true }
                 }
-                .pickerStyle(.radioGroup)
-            }
-        }
-        .formStyle(.grouped)
-        .onAppear { launchAtLogin.refresh() }
-    }
-}
-
-private struct DisplaySettingsView: View {
-    @Bindable var settings: DateDisplaySettings
-    let dayObserver: DayObserver
-
-    private var today: NepaliDate? {
-        NepaliDate.from(adDate: dayObserver.today)
-    }
-
-    var body: some View {
-        Form {
-            Section("Date style") {
-                Picker("", selection: $settings.dateStyle) {
-                    ForEach(DateStyle.allCases) { style in
-                        Text(preview(for: style)).tag(style)
-                    }
+                Picker("Temperature", selection: $weatherSettings.unit) {
+                    ForEach(WeatherSettings.Unit.allCases) { Text($0.label).tag($0) }
                 }
-                .pickerStyle(.radioGroup)
-                .labelsHidden()
-            }
-        }
-        .formStyle(.grouped)
-        .scrollContentBackground(.hidden)
-    }
-
-    private func preview(for style: DateStyle) -> String {
-        today?.formatted(style: style) ?? style.label
-    }
-}
-
-private struct CalendarSettingsView: View {
-    @Bindable var meetingSettings: MeetingSettings
-
-    var body: some View {
-        Form {
-            Section("Show the next event from") {
-                Picker("", selection: $meetingSettings.window) {
-                    ForEach(MeetingSettings.Window.allCases) { window in
-                        Text(window.label).tag(window)
-                    }
+                Picker("Show meetings from", selection: $meetingSettings.window) {
+                    ForEach(MeetingSettings.Window.allCases) { Text($0.label).tag($0) }
                 }
-                .pickerStyle(.radioGroup)
-                .labelsHidden()
-
                 if meetingSettings.window == .customDays {
-                    Stepper(
-                        value: $meetingSettings.customDays,
-                        in: MeetingSettings.customDaysRange
-                    ) {
+                    Stepper(value: $meetingSettings.customDays, in: MeetingSettings.customDaysRange) {
                         Text("\(meetingSettings.customDays) day\(meetingSettings.customDays == 1 ? "" : "s") ahead")
                     }
                 }
-            }
-
-            Section {
-                Text(meetingSettings.emptyDescription)
+            } header: {
+                Text("Weather and meetings")
+            } footer: {
+                Text("Weather and air quality data by [Open-Meteo](https://open-meteo.com).")
                     .font(.caption)
                     .foregroundStyle(.secondary)
-            } header: {
-                Text("When nothing is scheduled, the item reads")
+                    .frame(maxWidth: .infinity, alignment: .leading)
             }
+
+            Section("Startup") { startup }
         }
         .formStyle(.grouped)
+        .frame(width: 460, height: 670)
+        .onAppear { launchAtLogin.refresh() }
+        .sheet(isPresented: $isChoosingCity) {
+            LocationSettingsView(weatherSettings: weatherSettings)
+        }
+    }
+
+    private var dateFormat: some View {
+        Picker("Date format", selection: $settings.dateStyle) {
+            Section("English letters") {
+                ForEach(DateStyle.allCases.filter { !$0.usesDevanagari }) { Text(example($0)).tag($0) }
+            }
+            Section("नेपाली अक्षर") {
+                ForEach(DateStyle.allCases.filter(\.usesDevanagari)) { Text(example($0)).tag($0) }
+            }
+        }
+    }
+
+    private func example(_ style: DateStyle) -> String {
+        NepaliDate.from(adDate: dayObserver.today)?.formatted(style: style) ?? style.label
+    }
+
+    @ViewBuilder
+    private var startup: some View {
+        Toggle(isOn: Binding(
+            get: { launchAtLogin.isEnabled },
+            set: { enabled in Task { await launchAtLogin.setEnabled(enabled) } }
+        )) {
+            Text("Keep HeyNav in the menu bar")
+            Text(LaunchAtLogin.isSupported
+                 ? "Opens at login, and reopens if it stops unexpectedly."
+                 : "Not available in debug builds.")
+        }
+        .disabled(launchAtLogin.isBusy || !LaunchAtLogin.isSupported)
+
+        if launchAtLogin.needsApproval {
+            LabeledContent("Turned off in System Settings") {
+                Button("Open Login Items…") { launchAtLogin.openLoginItemsSettings() }
+            }
+        }
+        if let errorMessage = launchAtLogin.errorMessage {
+            Text(errorMessage)
+                .font(.caption)
+                .foregroundStyle(.red)
+        }
+    }
+
+    private var widget: Binding<MenuItemID?> {
+        Binding(get: { store.pinnedWidget }, set: { choice in
+            store.pinnedWidget = choice
+            if choice == .meeting { Task { await meetingMonitor.requestAccess() } }
+        })
+    }
+}
+
+private struct IconList: View {
+    let store: MenuItemStore
+    let onChooseCity: () -> Void
+
+    private static let rowHeight: CGFloat = 34
+
+    @State private var drag: (id: MenuItemID, startIndex: Int)?
+
+    var body: some View {
+        VStack(spacing: 0) {
+            ForEach(store.items.filter { $0.size == .icon }) { item in
+                row(item)
+                    .frame(height: Self.rowHeight)
+                    .background {
+                        if drag?.id == item.id {
+                            RoundedRectangle(cornerRadius: 6).fill(.quaternary).padding(.horizontal, -6)
+                        }
+                    }
+            }
+        }
+    }
+
+    private func row(_ item: MenuItem) -> some View {
+        HStack(spacing: 8) {
+            Image(systemName: "line.3.horizontal")
+                .foregroundStyle(.tertiary)
+                .frame(width: 20, height: Self.rowHeight)
+                .contentShape(Rectangle())
+                .gesture(reorder(item.id))
+                .help("Drag to reorder")
+                .accessibilityLabel("Reorder \(item.title)")
+                .accessibilityAdjustableAction { direction in
+                    shift(item.id, by: direction == .increment ? 1 : -1)
+                }
+            Image(systemName: item.id.symbolName)
+                .foregroundStyle(.secondary)
+                .frame(width: 20)
+            Text(item.title)
+            Spacer()
+            if store.needsSetup(item) {
+                Button("Choose a city…", action: onChooseCity).controlSize(.small)
+            } else {
+                Toggle(item.title, isOn: Binding(get: { item.isPinned }, set: { _ in store.togglePin(item.id) }))
+                    .labelsHidden()
+                    .toggleStyle(.switch)
+                    .controlSize(.mini)
+            }
+        }
+        .contextMenu {
+            Button("Move Up") { shift(item.id, by: -1) }
+            Button("Move Down") { shift(item.id, by: 1) }
+        }
+    }
+
+    /// Global coordinates, because the row being dragged moves under the pointer.
+    private func reorder(_ id: MenuItemID) -> some Gesture {
+        DragGesture(minimumDistance: 2, coordinateSpace: .global)
+            .onChanged { value in
+                guard let index = store.items.firstIndex(where: { $0.id == id }) else { return }
+                let start = drag?.startIndex ?? index
+                drag = (id, start)
+                let rows = Int((value.translation.height / Self.rowHeight).rounded())
+                withAnimation(.snappy(duration: 0.2)) { store.move(id, to: start + rows) }
+            }
+            .onEnded { _ in drag = nil }
+    }
+
+    private func shift(_ id: MenuItemID, by offset: Int) {
+        guard let index = store.items.firstIndex(where: { $0.id == id }) else { return }
+        withAnimation(.snappy(duration: 0.2)) { store.move(id, to: index + offset) }
+    }
+}
+
+private extension MenuItemID {
+    var symbolName: String {
+        switch self {
+        case .nepaliDate: return "calendar"
+        case .meeting: return "calendar.badge.clock"
+        case .battery: return "battery.75"
+        case .weather: return "cloud.sun"
+        case .airQuality: return "aqi.medium"
+        }
     }
 }
 
 private struct LocationSettingsView: View {
     @Bindable var weatherSettings: WeatherSettings
+    @Environment(\.dismiss) private var dismiss
 
     @State private var query = ""
     @State private var results: [Geocoder.Place] = []
@@ -172,6 +221,15 @@ private struct LocationSettingsView: View {
             }
             .padding(20)
         }
+        .safeAreaInset(edge: .bottom) {
+            HStack {
+                Spacer()
+                Button("Done") { dismiss() }.keyboardShortcut(.cancelAction)
+            }
+            .padding(12)
+            .background(.bar)
+        }
+        .frame(width: 400, height: 420)
         .onAppear { searchFocused = true }
         .task(id: query) {
             guard trimmedQuery.count >= 2 else {
@@ -218,7 +276,7 @@ private struct LocationSettingsView: View {
                     Button("Clear") { weatherSettings.place = nil }
                         .controlSize(.small)
                 } else {
-                    Text("Not set up yet — search for a city below to enable the Weather item.")
+                    Text("Not set up yet — search for a city below to see weather and air quality.")
                         .font(.system(size: 12))
                         .foregroundStyle(.secondary)
                         .fixedSize(horizontal: false, vertical: true)
@@ -280,7 +338,7 @@ private struct LocationSettingsView: View {
                                 latitude: place.latitude,
                                 longitude: place.longitude
                             )
-                            clearSearch()
+                            dismiss()
                         }
                         if place.id != results.last?.id { Divider() }
                     }

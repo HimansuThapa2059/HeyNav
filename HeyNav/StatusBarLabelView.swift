@@ -14,22 +14,23 @@ struct StatusBarLabelView: View {
     }
 
     var body: some View {
-        HStack(spacing: 6) {
+        HStack(spacing: 8) {
             if pinnedItems.isEmpty {
-                Image(systemName: "square.3.layers.3d")
+                Image(systemName: "calendar")
             } else {
                 ForEach(Array(pinnedItems.enumerated()), id: \.element.id) { index, item in
-                    itemView(for: item)
-                    if index < pinnedItems.count - 1 {
-                        Text("|")
-                            .foregroundStyle(.tertiary)
-                            .padding(.horizontal, 1)
+                    if index > 0 {
+                        // Drawn, as a "|" character sits below the middle of the icons.
+                        Rectangle()
+                            .frame(width: 1, height: 13)
+                            .opacity(0.4)
                     }
+                    itemView(for: item)
                 }
             }
         }
         .foregroundStyle(Color(nsColor: .labelColor))
-        .padding(.horizontal, 6)
+        .padding(.horizontal, 4)
         .fixedSize()
     }
 
@@ -37,30 +38,31 @@ struct StatusBarLabelView: View {
     private func itemView(for item: MenuItem) -> some View {
         switch item.id {
         case .nepaliDate:
-            HStack(spacing: 4) {
-                Image(systemName: "calendar")
-                Text(NepaliDate.from(adDate: dayObserver.today)?.formatted(style: dateSettings.dateStyle) ?? "—")
-            }
+            entry(
+                NepaliDate.from(adDate: dayObserver.today)?.formatted(style: dateSettings.dateStyle) ?? "—",
+                symbol: "calendar"
+            )
         case .weather:
-            HStack(spacing: 4) {
-                Image(systemName: "sun.max")
-                Text(weatherMonitor.temperature.map { "\($0)°" } ?? "—")
-            }
+            entry(weatherMonitor.statusBarText, symbol: weatherMonitor.symbolName)
         case .airQuality:
-            HStack(spacing: 4) {
-                Image(systemName: airQualityMonitor.symbolName)
-                Text(airQualityMonitor.statusBarText)
-            }
+            entry(airQualityMonitor.statusBarText, symbol: airQualityMonitor.symbolName)
         case .meeting:
-            HStack(spacing: 4) {
-                Image(systemName: "calendar.badge.clock")
-                Text(meetingMonitor.statusBarText)
-            }
+            entry(meetingMonitor.statusBarText, symbol: "calendar.badge.clock")
         case .battery:
-            HStack(spacing: 4) {
-                Image(systemName: batteryMonitor.symbolName)
-                Text(batteryMonitor.displayText)
+            entry("\(batteryMonitor.level)%") {
+                BatteryIcon(level: batteryMonitor.level, isCharging: batteryMonitor.isCharging)
             }
         }
+    }
+
+    private func entry(_ value: String, @ViewBuilder icon: () -> some View) -> some View {
+        HStack(spacing: 4) {
+            icon()
+            Text(value).monospacedDigit()
+        }
+    }
+
+    private func entry(_ value: String, symbol: String) -> some View {
+        entry(value) { Image(systemName: symbol) }
     }
 }

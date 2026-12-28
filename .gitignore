@@ -17,7 +17,6 @@ xcuserdata/
 *.mobileprovision
 *.p12
 *.cer
-# Stale source snapshots
 *.zip
 
 dist/

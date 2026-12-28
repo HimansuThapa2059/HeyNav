@@ -2,34 +2,82 @@ import Cocoa
 import SwiftUI
 import Observation
 
-final class AppDelegate: NSObject, NSApplicationDelegate {
+final class AppDelegate: NSObject, NSApplicationDelegate, NSPopoverDelegate {
     private static let minimumStatusItemLength: CGFloat = 24
 
-    let dateSettings = DateDisplaySettings()
-    let dayObserver = DayObserver()
-    let batteryMonitor = BatteryMonitor()
-    let weatherSettings = WeatherSettings()
+    let launchAtLogin = LaunchAtLogin()
+    let dateSettings: DateDisplaySettings
+    let weatherSettings: WeatherSettings
+    let meetingSettings = MeetingSettings()
     lazy var store = MenuItemStore(isSetUp: { [unowned self] id in
         switch id {
         case .weather, .airQuality: return self.weatherSettings.isConfigured
         default: return true
         }
     })
-    let launchAtLogin = LaunchAtLogin()
+    // Lazy so a copy that is about to hand over doesn't start fetching.
+    lazy var dayObserver = DayObserver()
+    lazy var batteryMonitor = BatteryMonitor()
     lazy var weatherMonitor = WeatherMonitor(settings: weatherSettings)
     lazy var airQualityMonitor = AirQualityMonitor(settings: weatherSettings)
-    let meetingSettings = MeetingSettings()
     lazy var meetingMonitor = MeetingMonitor(settings: meetingSettings)
 
     private var settingsWindow: NSWindow?
-    private var statusItem: NSStatusItem!
-    private var popover: NSPopover!
-    private var hostingView: NSHostingView<StatusBarLabelView>!
+    private var statusItem: NSStatusItem?
+    private var popover: NSPopover?
+    private var hostingView: NSHostingView<StatusBarLabelView>?
+
+    override init() {
+        FirstRun.prepare()
+        dateSettings = DateDisplaySettings()
+        weatherSettings = WeatherSettings()
+        super.init()
+    }
 
     func applicationDidFinishLaunching(_ notification: Notification) {
-        statusItem = NSStatusBar.system.statusItem(withLength: NSStatusItem.squareLength)
+        // The unit tests are hosted in this app and need none of it on screen.
+        guard ProcessInfo.processInfo.environment["XCTestConfigurationFilePath"] == nil else { return }
 
-        let labelView = StatusBarLabelView(
+        // macOS may quietly quit apps that have no windows open, which is always the case here.
+        ProcessInfo.processInfo.disableAutomaticTermination("HeyNav lives in the menu bar")
+        ProcessInfo.processInfo.disableSuddenTermination()
+
+        switch launchAtLogin.launchPlan() {
+        case .run:
+            start()
+        case .yieldToRunningCopy:
+            NSApp.terminate(nil)
+        case .handOffToAgent:
+            // Fill the menu bar meanwhile if it's slow, and stay if it never happens.
+            let fallback = Task {
+                try await Task.sleep(for: .seconds(2))
+                start()
+            }
+            Task {
+                if await launchAtLogin.handOffToAgent() {
+                    fallback.cancel()
+                    NSApp.terminate(nil)
+                }
+            }
+        }
+    }
+
+    /// Opening HeyNav while it runs would otherwise do nothing visible, which reads as broken
+    /// when the item is hidden behind the notch.
+    func applicationShouldHandleReopen(_ sender: NSApplication, hasVisibleWindows flag: Bool) -> Bool {
+        if statusItem != nil { showSettings() }
+        return false
+    }
+
+    private func start() {
+        guard statusItem == nil else { return }
+        NSApp.mainMenu = Self.makeMainMenu()
+
+        let statusItem = NSStatusBar.system.statusItem(withLength: NSStatusItem.squareLength)
+        statusItem.autosaveName = "HeyNav"
+        self.statusItem = statusItem
+
+        let hostingView = NSHostingView(rootView: StatusBarLabelView(
             store: store,
             dateSettings: dateSettings,
             dayObserver: dayObserver,
@@ -37,39 +85,44 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
             weatherMonitor: weatherMonitor,
             airQualityMonitor: airQualityMonitor,
             meetingMonitor: meetingMonitor
-        )
-        hostingView = NSHostingView(rootView: labelView)
+        ))
+        self.hostingView = hostingView
 
         if let button = statusItem.button {
-            hostingView.translatesAutoresizingMaskIntoConstraints = true
             hostingView.autoresizingMask = [.width, .height]
             hostingView.frame = button.bounds
             button.addSubview(hostingView)
-
+            button.setAccessibilityLabel("HeyNav")
             button.target = self
             button.action = #selector(togglePopover)
         }
 
-        popover = NSPopover()
+        let content = NSHostingController(rootView: ContentView(
+            dateSettings: dateSettings,
+            dayObserver: dayObserver,
+            batteryMonitor: batteryMonitor,
+            weatherMonitor: weatherMonitor,
+            airQualityMonitor: airQualityMonitor,
+            weatherSettings: weatherSettings,
+            meetingMonitor: meetingMonitor,
+            onOpenSettings: { [weak self] in self?.showSettings(choosingCity: $0) },
+            onOpenURL: { [weak self] url in
+                self?.popover?.performClose(nil)
+                NSWorkspace.shared.open(url)
+            }
+        ))
+        content.sizingOptions = .preferredContentSize
+
+        let popover = NSPopover()
         popover.behavior = .transient
-        popover.contentViewController = NSHostingController(
-            rootView: ContentView(
-                store: store,
-                dateSettings: dateSettings,
-                dayObserver: dayObserver,
-                batteryMonitor: batteryMonitor,
-                weatherMonitor: weatherMonitor,
-                airQualityMonitor: airQualityMonitor,
-                weatherSettings: weatherSettings,
-                meetingMonitor: meetingMonitor,
-                onOpenSettings: { [weak self] in self?.showSettings() }
-            )
-        )
+        popover.delegate = self
+        popover.contentViewController = content
+        self.popover = popover
 
         scheduleResize()
         observeLabelContents()
 
-        Task { await meetingMonitor.requestAccess() }
+        if launchAtLogin.shouldReopenSettings() { showSettings() }
     }
 
     private func observeLabelContents() {
@@ -79,10 +132,9 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
             _ = dayObserver.today
             _ = batteryMonitor.level
             _ = batteryMonitor.isCharging
-            _ = weatherMonitor.temperature
+            _ = weatherMonitor.conditions
             _ = airQualityMonitor.index
-            _ = meetingMonitor.nextEvent
-            _ = meetingMonitor.access
+            _ = meetingMonitor.statusBarText
         } onChange: { [weak self] in
             Task { @MainActor [weak self] in
                 guard let self else { return }
@@ -99,80 +151,82 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
     }
 
     private func updateStatusItemSize() {
+        // Resizing moves the item out from under an open popover; `popoverDidClose` catches up.
+        guard let statusItem, let hostingView, popover?.isShown != true else { return }
         hostingView.layoutSubtreeIfNeeded()
 
         let newLength = max(hostingView.fittingSize.width + 4, Self.minimumStatusItemLength)
         guard abs(statusItem.length - newLength) > 0.5 else { return }
-
         statusItem.length = newLength
-
-        guard popover.isShown else { return }
-
-        // Resizing moves the status item, so the open popover has to be re-anchored.
-        // Closing first is what makes `show` take effect - it is a no-op on an already
-        // open popover. `close()` not `performClose(_:)`, which runs the transient
-        // dismissal path and tears down the whole list.
-        //
-        // Known costs: the popover blinks, and losing the transient event monitor means
-        // clicking outside won't dismiss it until it is reopened.
-        //
-        // Deferred a hop because `statusItem.length` doesn't update `button.bounds`
-        // until AppKit lays the item out again.
-        DispatchQueue.main.async { [weak self] in
-            guard let self, self.popover.isShown, let button = self.statusItem.button else { return }
-            self.popover.close()
-            self.syncPopoverContentSize()
-            self.popover.show(relativeTo: button.bounds, of: button, preferredEdge: .minY)
-        }
     }
 
-    func showSettings() {
-        popover.performClose(nil)
+    func popoverDidClose(_ notification: Notification) {
+        scheduleResize()
+    }
 
-        if settingsWindow == nil {
+    func showSettings(choosingCity: Bool = false) {
+        popover?.performClose(nil)
+
+        let window = settingsWindow ?? {
             let window = NSWindow(
-                contentRect: NSRect(x: 0, y: 0, width: 460, height: 420),
+                contentRect: NSRect(x: 0, y: 0, width: 460, height: 670),
                 styleMask: [.titled, .closable, .miniaturizable],
                 backing: .buffered,
                 defer: false
-            )
-            window.contentView = FirstMouseHostingView(
-                rootView: SettingsView(
-                    settings: dateSettings,
-                    weatherSettings: weatherSettings,
-                    meetingSettings: meetingSettings,
-                    dayObserver: dayObserver,
-                    launchAtLogin: launchAtLogin
-                )
             )
             window.title = "HeyNav Settings"
             window.isReleasedWhenClosed = false
             window.center()
             settingsWindow = window
-        }
+            return window
+        }()
 
-        settingsWindow?.makeKeyAndOrderFront(nil)
-        settingsWindow?.orderFrontRegardless()
+        window.contentView = FirstMouseHostingView(
+            rootView: SettingsView(
+                isChoosingCity: choosingCity,
+                store: store,
+                settings: dateSettings,
+                weatherSettings: weatherSettings,
+                meetingSettings: meetingSettings,
+                meetingMonitor: meetingMonitor,
+                dayObserver: dayObserver,
+                launchAtLogin: launchAtLogin
+            )
+        )
+        window.makeKeyAndOrderFront(nil)
+        window.orderFrontRegardless()
         NSApp.activate()
     }
 
-    private func syncPopoverContentSize() {
-        guard let view = popover.contentViewController?.view else { return }
-        view.layoutSubtreeIfNeeded()
-        let fitting = view.fittingSize
-        guard fitting.width > 0, fitting.height > 0 else { return }
-        popover.contentSize = fitting
-    }
-
     @objc private func togglePopover() {
-        guard let button = statusItem.button else { return }
+        guard let button = statusItem?.button, let popover else { return }
         if popover.isShown {
             popover.performClose(nil)
         } else {
-            syncPopoverContentSize()
+            meetingMonitor.refresh()
             popover.show(relativeTo: button.bounds, of: button, preferredEdge: .minY)
             NSApp.activate()
         }
+    }
+
+    /// Never drawn for a menu bar app, but without it ⌘V, ⌘A and ⌘W do nothing in Settings.
+    /// There is deliberately no ⌘Q: it would make the menu bar item vanish by accident.
+    private static func makeMainMenu() -> NSMenu {
+        let menu = NSMenu()
+        let edit = NSMenu(title: "Edit")
+        edit.addItem(withTitle: "Undo", action: Selector(("undo:")), keyEquivalent: "z")
+        edit.addItem(withTitle: "Cut", action: #selector(NSText.cut(_:)), keyEquivalent: "x")
+        edit.addItem(withTitle: "Copy", action: #selector(NSText.copy(_:)), keyEquivalent: "c")
+        edit.addItem(withTitle: "Paste", action: #selector(NSText.paste(_:)), keyEquivalent: "v")
+        edit.addItem(withTitle: "Select All", action: #selector(NSText.selectAll(_:)), keyEquivalent: "a")
+        let window = NSMenu(title: "Window")
+        window.addItem(withTitle: "Close", action: #selector(NSWindow.performClose(_:)), keyEquivalent: "w")
+        for submenu in [NSMenu(title: "HeyNav"), edit, window] {
+            let item = NSMenuItem()
+            item.submenu = submenu
+            menu.addItem(item)
+        }
+        return menu
     }
 }
 

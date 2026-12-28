@@ -8,6 +8,7 @@ final class DayObserver {
 
     @ObservationIgnored private var timer: Timer?
     @ObservationIgnored private var wakeObserver: (any NSObjectProtocol)?
+    @ObservationIgnored private var clockObservers: [any NSObjectProtocol] = []
 
     init() {
         scheduleNextMidnight()
@@ -19,10 +20,18 @@ final class DayObserver {
         ) { [weak self] _ in
             MainActor.assumeIsolated { self?.refresh() }
         }
+
+        // Travelling or correcting the clock can change the date without a midnight.
+        clockObservers = [Notification.Name.NSSystemTimeZoneDidChange, .NSSystemClockDidChange].map { name in
+            NotificationCenter.default.addObserver(forName: name, object: nil, queue: .main) { [weak self] _ in
+                MainActor.assumeIsolated { self?.refresh() }
+            }
+        }
     }
 
     isolated deinit {
         timer?.invalidate()
+        clockObservers.forEach(NotificationCenter.default.removeObserver)
         if let wakeObserver {
             NSWorkspace.shared.notificationCenter.removeObserver(wakeObserver)
         }
