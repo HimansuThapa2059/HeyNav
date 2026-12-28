@@ -25,6 +25,8 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSPopoverDelegate {
     private var settingsWindow: NSWindow?
     private var statusItem: NSStatusItem?
     private var popover: NSPopover?
+    private let popoverAnchor = PopoverAnchor()
+    private var popoverClosedAt = Date.distantPast
     private var hostingView: NSHostingView<StatusBarLabelView>?
 
     override init() {
@@ -95,6 +97,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSPopoverDelegate {
             button.setAccessibilityLabel("HeyNav")
             button.target = self
             button.action = #selector(togglePopover)
+            button.sendAction(on: .leftMouseDown)
         }
 
         let content = NSHostingController(rootView: ContentView(
@@ -160,7 +163,12 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSPopoverDelegate {
         statusItem.length = newLength
     }
 
+    func popoverWillClose(_ notification: Notification) {
+        popoverClosedAt = Date()
+    }
+
     func popoverDidClose(_ notification: Notification) {
+        if popover?.isShown != true { popoverAnchor.hide() }
         scheduleResize()
     }
 
@@ -200,11 +208,13 @@ final class AppDelegate: NSObject, NSApplicationDelegate, NSPopoverDelegate {
 
     @objc private func togglePopover() {
         guard let button = statusItem?.button, let popover else { return }
+        // The click that closes a transient popover also arrives here, and would reopen it.
+        let justClosed = Date().timeIntervalSince(popoverClosedAt) < 0.2
         if popover.isShown {
             popover.performClose(nil)
-        } else {
+        } else if !justClosed {
             meetingMonitor.refresh()
-            popover.show(relativeTo: button.bounds, of: button, preferredEdge: .minY)
+            popoverAnchor.show(popover, below: button)
             NSApp.activate()
         }
     }
