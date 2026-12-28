@@ -1,5 +1,11 @@
 # Changelog
 
+## 1.1.1 — 2026-12-28
+
+### Fixed
+- The popover could jump to the side of the screen when showing the full month, if a full-screen
+  app had hidden the menu bar
+
 ## 1.1.0 — 2026-12-28
 
 ### Added
